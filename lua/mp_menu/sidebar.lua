@@ -244,61 +244,63 @@ function SidebarPresenter:ClearEvents()
 		hook.Remove( hookname, "MP.SidebarPresenter" )
 	end
 
-	table.Empty( self.hooks )
+	self.hooks = {}
 
+end
+
+--- Immediately destroy the current panel with no animation.
+--- Used internally when replacing a sidebar that is still opening/open.
+function SidebarPresenter:_ForceRemovePanel()
+	timer.Remove( "MP.SidebarPresenter.OpenTx" )
+
+	if IsValid( self.Sidebar ) then
+		self.Sidebar:Remove()
+	end
+
+	self.Sidebar = nil
+	self._state = "CLOSED"
 end
 
 function SidebarPresenter:ShowSidebar( mp )
 
-	-- If currently closing, queue this show for after the close finishes
+	self:SetMedia( mp )
+
+	-- If we're in the middle of closing, queue this show for after the close finishes
 	if self._state == "CLOSING" then
 		self._pendingShow = mp
 		return
 	end
 
-	-- Already open with the same media player: just update the media reference
-	if self._state == "OPEN" and IsValid( self.Sidebar ) then
-		if self:GetMedia() == mp then
-			return
-		end
-		-- Different media player while open: hide first, then show
-		self._pendingShow = mp
-		self:HideSidebar()
-		return
-	end
-
-	-- If already opening, ignore (or replace pending)
-	if self._state == "OPENING" then
-		self._pendingShow = mp
-		return
+	-- If a sidebar is already open or opening, force-remove it immediately
+	-- so we don't have two panels alive at the same time
+	if self._state == "OPEN" or self._state == "OPENING" then
+		self:ClearEvents()
+		self:_ForceRemovePanel()
 	end
 
 	-- Start a new transaction
 	self._transactionId = self._transactionId + 1
 	local txId = self._transactionId
 
-	self:SetMedia( mp )
 	self._state = "OPENING"
 	self._pendingShow = nil
 
-	-- Remove any previous panel that somehow still exists
-	if IsValid( self.Sidebar ) then
-		self.Sidebar:Remove()
-		self.Sidebar = nil
-	end
-
-	self:ClearEvents()
 	self:SetupEvents()
 
+	-- Can be used to extend sidebar functionality
+	hook.Run( MP.EVENTS.UI.SETUP_SIDEBAR, self, mp )
+
 	local sidebar = vgui.CreateFromTable( MP_SIDEBAR )
-	self.Sidebar = sidebar
+	sidebar:MakePopup()
+	sidebar:SetMouseInputEnabled( true )
 
 	hook.Run( MP.EVENTS.UI.MEDIA_PLAYER_CHANGED, mp )
 
-	-- After the slide-in animation finishes, mark OPEN
-	timer.Create( "MP.SidebarPresenter.OpenTx", SLIDE_DURATION + 0.05, 1, function()
-		if self._transactionId ~= txId then return end
-		if self._state == "OPENING" then
+	self.Sidebar = sidebar
+
+	-- Mark as OPEN after the slide-in animation completes
+	timer.Create( "MP.SidebarPresenter.OpenTx", SLIDE_DURATION + 0.01, 1, function()
+		if self._transactionId == txId and self._state == "OPENING" then
 			self._state = "OPEN"
 		end
 	end )

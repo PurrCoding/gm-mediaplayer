@@ -34,14 +34,29 @@ function PANEL:Init()
 	end
 	self:SetSize( w, h )
 
-	self.CloseButton = vgui.Create( "DIconButton", self )
+	-- Close control is intentionally a direct child of the frame (not inside the
+	-- HTML container) so it stays reachable when the CEF panel traps focus or
+	-- the context menu / C-key path leaves the frame in a stuck state.
+	self.CloseButton = vgui.Create( "DButton", self )
 	self.CloseButton:SetSize( 32, 32 )
-	self.CloseButton:SetIcon( "mp-close" )
-	self.CloseButton:SetColor( Color( 250, 250, 250, 200 ) )
-	self.CloseButton:SetZPos( 5 )
 	self.CloseButton:SetText( "" )
-	self.CloseButton.DoClick = function ( button )
+	self.CloseButton:SetTooltip( "Close" )
+	self.CloseButton:SetCursor( "hand" )
+	self.CloseButton:SetZPos( 100 )
+	self.CloseButton:SetMouseInputEnabled( true )
+	self.CloseButton:SetKeyboardInputEnabled( false )
+	self.CloseButton.DoClick = function()
 		self:Close()
+	end
+	self.CloseButton.Paint = function( btn, bw, bh )
+		local hovered = btn:IsHovered()
+		local bg = hovered and Color( 60, 60, 60, 220 ) or Color( 40, 40, 40, 180 )
+		draw.RoundedBox( 4, 0, 0, bw, bh, bg )
+
+		surface.SetDrawColor( hovered and Color( 255, 255, 255, 240 ) or Color( 220, 220, 220, 200 ) )
+		local m = 10
+		surface.DrawLine( m, m, bw - m, bh - m )
+		surface.DrawLine( bw - m, m, m, bh - m )
 	end
 
 	self.BrowserContainer = vgui.Create( "DPanel", self )
@@ -84,7 +99,11 @@ function PANEL:Init()
 	self.Controls.BorderSize = 0
 
 	hook.Add( "GUIMousePressed", self, self.OnGUIMousePressed )
-	hook.Add( "VGUIMousePressed", self.Browser, self.OnVGUIMousePressed)
+	hook.Add( "VGUIMousePressed", self.Browser, self.OnVGUIMousePressed )
+
+	-- Escape must work even when the DHTML panel holds keyboard focus
+	-- (OnKeyCodePressed on the frame is not always delivered in that case).
+	hook.Add( "PlayerButtonDown", self, self.OnPlayerButtonDown )
 
 end
 
@@ -104,10 +123,13 @@ end
 function PANEL:OnRemove()
 	hook.Remove( "GUIMousePressed", self )
 	hook.Remove( "VGUIMousePressed", self.Browser )
+	hook.Remove( "PlayerButtonDown", self )
 end
 
 function PANEL:Close()
-	if IsValid(self.Browser) then
+	if not IsValid( self ) then return end
+
+	if IsValid( self.Browser ) then
 		self.Browser:Remove()
 	end
 
@@ -132,7 +154,10 @@ end
 
 function PANEL:PerformLayout( w, h )
 
+	if not IsValid( self.CloseButton ) then return end
+
 	self.CloseButton:SetPos( w - 36, 2 )
+	self.CloseButton:MoveToFront()
 
 end
 
@@ -145,15 +170,17 @@ function PANEL:OnGUIMousePressed( key )
 end
 
 function PANEL:OnVGUIMousePressed( pnl, key )
-	if not IsValid(pnl) then return end
-	if not IsValid(self._Controls) then return end
+	if not IsValid( pnl ) then return end
+
+	local controls = self.Controls
+	if not IsValid( controls ) then return end
 
 	if key == MOUSE_4 then
-		self._Controls.Navigating = true
-		self._Controls:HTMLBack()
+		controls.Navigating = true
+		controls:HTMLBack()
 	elseif key == MOUSE_5 then
-		self._Controls.Navigating = true
-		self._Controls:HTMLForward()
+		controls.Navigating = true
+		controls:HTMLForward()
 	end
 
 end
@@ -162,6 +189,14 @@ function PANEL:OnKeyCodePressed( key )
 	if key == KEY_ESCAPE then
 		self:Close()
 	end
+end
+
+function PANEL:OnPlayerButtonDown( ply, button )
+	if ply ~= LocalPlayer() then return end
+	if button ~= KEY_ESCAPE then return end
+	if not IsValid( self ) then return end
+
+	self:Close()
 end
 
 vgui.Register( "MPRequestFrame", PANEL, "EditablePanel" )

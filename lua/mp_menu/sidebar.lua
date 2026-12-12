@@ -54,6 +54,30 @@ function PANEL:Init()
 	self.VolumeControls:Dock( BOTTOM )
 	self.VolumeControls:SetHeight( 48 )
 
+	-- Emergency close control (top-right). Needed when the sidebar stays open
+	-- after the context menu / C-key path fails to deliver OnContextMenuClose.
+	self.CloseButton = vgui.Create( "DButton", self )
+	self.CloseButton:SetSize( 28, 28 )
+	self.CloseButton:SetText( "" )
+	self.CloseButton:SetTooltip( "Close" )
+	self.CloseButton:SetCursor( "hand" )
+	self.CloseButton:SetZPos( 100 )
+	self.CloseButton:SetMouseInputEnabled( true )
+	self.CloseButton:SetKeyboardInputEnabled( false )
+	self.CloseButton.DoClick = function()
+		MediaPlayer.HideSidebar()
+	end
+	self.CloseButton.Paint = function( btn, bw, bh )
+		local hovered = btn:IsHovered()
+		local bg = hovered and Color( 60, 60, 60, 200 ) or Color( 30, 30, 30, 160 )
+		draw.RoundedBox( 4, 0, 0, bw, bh, bg )
+
+		surface.SetDrawColor( hovered and Color( 255, 255, 255, 240 ) or Color( 220, 220, 220, 200 ) )
+		local m = 8
+		surface.DrawLine( m, m, bw - m, bh - m )
+		surface.DrawLine( bw - m, m, m, bh - m )
+	end
+
 	self:InvalidateLayout( true )
 
 	-- Start off-screen and slide in
@@ -78,6 +102,11 @@ function PANEL:PerformLayout()
 		self:AlignLeft( 10 )
 	end
 	self.Tabs:SizeToContentWidth()
+
+	if IsValid( self.CloseButton ) then
+		self.CloseButton:SetPos( self:GetWide() - 32, 6 )
+		self.CloseButton:MoveToFront()
+	end
 end
 
 function PANEL:Think()

@@ -54,6 +54,30 @@ function PANEL:Init()
 	self.VolumeControls:Dock( BOTTOM )
 	self.VolumeControls:SetHeight( 48 )
 
+	-- Emergency close control (top-right). Needed when the sidebar stays open
+	-- after the context menu / C-key path fails to deliver OnContextMenuClose.
+	self.CloseButton = vgui.Create( "DButton", self )
+	self.CloseButton:SetSize( 28, 28 )
+	self.CloseButton:SetText( "" )
+	self.CloseButton:SetTooltip( "Close" )
+	self.CloseButton:SetCursor( "hand" )
+	self.CloseButton:SetZPos( 100 )
+	self.CloseButton:SetMouseInputEnabled( true )
+	self.CloseButton:SetKeyboardInputEnabled( false )
+	self.CloseButton.DoClick = function()
+		MediaPlayer.HideSidebar()
+	end
+	self.CloseButton.Paint = function( btn, bw, bh )
+		local hovered = btn:IsHovered()
+		local bg = hovered and Color( 60, 60, 60, 200 ) or Color( 30, 30, 30, 160 )
+		draw.RoundedBox( 4, 0, 0, bw, bh, bg )
+
+		surface.SetDrawColor( hovered and Color( 255, 255, 255, 240 ) or Color( 220, 220, 220, 200 ) )
+		local m = 8
+		surface.DrawLine( m, m, bw - m, bh - m )
+		surface.DrawLine( bw - m, m, m, bh - m )
+	end
+
 	self:InvalidateLayout( true )
 
 	-- Start off-screen and slide in
@@ -78,6 +102,11 @@ function PANEL:PerformLayout()
 		self:AlignLeft( 10 )
 	end
 	self.Tabs:SizeToContentWidth()
+
+	if IsValid( self.CloseButton ) then
+		self.CloseButton:SetPos( self:GetWide() - 32, 6 )
+		self.CloseButton:MoveToFront()
+	end
 end
 
 function PANEL:Think()
@@ -215,63 +244,61 @@ function SidebarPresenter:ClearEvents()
 		hook.Remove( hookname, "MP.SidebarPresenter" )
 	end
 
-	self.hooks = {}
+	table.Empty( self.hooks )
 
-end
-
---- Immediately destroy the current panel with no animation.
---- Used internally when replacing a sidebar that is still opening/open.
-function SidebarPresenter:_ForceRemovePanel()
-	timer.Remove( "MP.SidebarPresenter.OpenTx" )
-
-	if IsValid( self.Sidebar ) then
-		self.Sidebar:Remove()
-	end
-
-	self.Sidebar = nil
-	self._state = "CLOSED"
 end
 
 function SidebarPresenter:ShowSidebar( mp )
 
-	self:SetMedia( mp )
-
-	-- If we're in the middle of closing, queue this show for after the close finishes
+	-- If currently closing, queue this show for after the close finishes
 	if self._state == "CLOSING" then
 		self._pendingShow = mp
 		return
 	end
 
-	-- If a sidebar is already open or opening, force-remove it immediately
-	-- so we don't have two panels alive at the same time
-	if self._state == "OPEN" or self._state == "OPENING" then
-		self:ClearEvents()
-		self:_ForceRemovePanel()
+	-- Already open with the same media player: just update the media reference
+	if self._state == "OPEN" and IsValid( self.Sidebar ) then
+		if self:GetMedia() == mp then
+			return
+		end
+		-- Different media player while open: hide first, then show
+		self._pendingShow = mp
+		self:HideSidebar()
+		return
+	end
+
+	-- If already opening, ignore (or replace pending)
+	if self._state == "OPENING" then
+		self._pendingShow = mp
+		return
 	end
 
 	-- Start a new transaction
 	self._transactionId = self._transactionId + 1
 	local txId = self._transactionId
 
+	self:SetMedia( mp )
 	self._state = "OPENING"
 	self._pendingShow = nil
 
+	-- Remove any previous panel that somehow still exists
+	if IsValid( self.Sidebar ) then
+		self.Sidebar:Remove()
+		self.Sidebar = nil
+	end
+
+	self:ClearEvents()
 	self:SetupEvents()
 
-	-- Can be used to extend sidebar functionality
-	hook.Run( MP.EVENTS.UI.SETUP_SIDEBAR, self, mp )
-
 	local sidebar = vgui.CreateFromTable( MP_SIDEBAR )
-	sidebar:MakePopup()
-	sidebar:SetMouseInputEnabled( true )
+	self.Sidebar = sidebar
 
 	hook.Run( MP.EVENTS.UI.MEDIA_PLAYER_CHANGED, mp )
 
-	self.Sidebar = sidebar
-
-	-- Mark as OPEN after the slide-in animation completes
-	timer.Create( "MP.SidebarPresenter.OpenTx", SLIDE_DURATION + 0.01, 1, function()
-		if self._transactionId == txId and self._state == "OPENING" then
+	-- After the slide-in animation finishes, mark OPEN
+	timer.Create( "MP.SidebarPresenter.OpenTx", SLIDE_DURATION + 0.05, 1, function()
+		if self._transactionId ~= txId then return end
+		if self._state == "OPENING" then
 			self._state = "OPEN"
 		end
 	end )
